@@ -1,0 +1,520 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ListingStatus {
+  AVAILABLE
+  RENTED
+  EXPIRED
+  PENDING_PAYMENT //for first upload payment
+  SUSPENDED
+}
+
+enum ListingType {
+  RENT
+  SALE
+}
+
+enum PropertyType {
+  CONDO
+  APARTMENT
+  STUDIO
+  HOUSE
+  TOWNHOUSE
+  OFFICE
+  VILLA
+  SHOPHOUSE
+  WAREHOUSE
+  LAND
+}
+
+enum Role {
+  USER
+  AGENT
+  ADMIN
+}
+
+enum InquiryStatus {
+  PENDING
+  RESPONDED
+  REJECTED
+}
+
+enum AgentRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DepositType {
+  ONE_MONTH
+  TWO_MONTHS
+  THREE_MONTHS
+  NO_DEPOSIT
+  NEGOTIABLE
+}
+
+enum LeaseDuration {
+  ONE_MONTH
+  TWO_MONTHS
+  THREE_MONTHS
+  SIX_MONTHS
+  ONE_YEAR
+  FOURTEEN_MONTHS
+  TWO_YEARS
+  THREE_YEARS
+  FLEXIBLE
+}
+
+enum RentPaymentType {
+  MONTHLY_PAYMENT
+  QUARTERLY_PAYMENT
+  ONE_MONTH_ADVANCE
+  TWO_MONTHS_ADVANCE
+  SIX_MONTHS_ADVANCE
+  ONE_YEAR_ADVANCE
+  FLEXIBLE_PAYMENT
+}
+
+enum ListingHighlight {
+  OWNER_DIRECT
+  NO_AGENT_FEE
+}
+
+enum NotificationType {
+  AGENT_REQUEST_SUBMITTED //admin
+  AGENT_REQUEST_APPROVED
+  AGENT_REQUEST_REJECTED
+  NEW_INQUIRY
+  AGENT_REVIEW_RECEIVED
+}
+
+enum PaymentMethod {
+  CARD
+  PROMPT_PAY
+  FREE
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum TransactionType {
+  LISTING_PUBLICATION
+  LISTING_RENEWAL
+}
+
+model VerificationToken {
+  identifier String
+  tokenHash  String   @unique
+  expires    DateTime
+  createdAt  DateTime @default(now())
+
+  @@unique([identifier, tokenHash])
+}
+
+model PasswordResetToken {
+  identifier String
+  tokenHash  String   @unique
+  expires    DateTime
+  createdAt  DateTime @default(now())
+
+  @@unique([identifier, tokenHash])
+}
+
+model User {
+  id       String  @id @default(cuid())
+  name     String
+  email    String  @unique
+  password String?
+  image    String?
+  phone    String?
+  lineId   String?
+  role     Role    @default(USER)
+
+  emailVerified DateTime?
+
+  favorites    Favorite[]
+  inquiries    Inquiry[]
+  agentRequest AgentRequest?
+  agent        Agent?
+
+  agentReviews    AgentReview[]
+  notifications   Notification[]
+  shareActivities ShareActivity[]
+
+  transactions Transaction[]
+
+  listingReports ListingReport[]
+  agentReports   AgentReport[]
+  feedbacks      Feedback[]
+  contactUss     ContactUs[]
+
+  routeAuditLogs RouteAuditLog[]
+
+  createdAt DateTime @default(now())
+}
+
+model Listing {
+  id           String        @id @default(cuid())
+  listingCode  String        @unique
+  title        String
+  description  String
+  latitude     Float
+  longitude    Float
+  district     String
+  city         String
+  fullAddress  String
+  price        Int
+  bedrooms     Int
+  bathrooms    Int
+  areaSqm      Float         @default(10)
+  status       ListingStatus @default(AVAILABLE)
+  propertyType PropertyType
+  type         ListingType   @default(RENT)
+  amenities    String[] // Optional filters @map("amenities")
+
+  listingHighlight ListingHighlight?
+  depositType      DepositType?
+  leaseDuration    LeaseDuration?
+  rentPaymentType  RentPaymentType?
+
+  inquiries Inquiry[]
+  favorites Favorite[]
+
+  agent   Agent  @relation(fields: [agentId], references: [id])
+  agentId String
+
+  featuredListing FeaturedListing?
+  shareActivities ShareActivity[]
+  images          ListingImage[]
+  views           Int              @default(0)
+
+  paymentMethod   PaymentMethod @default(FREE)
+  paymentIntentId String? // Stripe Payment Intent ID
+  promptPayRef    String? // PromptPay reference
+  transactions    Transaction[] // Link to transaction records(multiple transactions possible)
+
+  renewedAt    DateTime? //last renewal date
+  renewalCount Int       @default(0)
+
+  listingReports ListingReport[]
+
+  listedAt  DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum AgentStatus {
+  OK
+  SUSPENDED
+}
+
+model Agent {
+  id         String  @id @default(cuid())
+  user       User    @relation(fields: [userId], references: [id])
+  userId     String  @unique
+  isVerified Boolean @default(false)
+  name       String
+  company    String?
+  position   String?
+  bio        String?
+
+  avatarFile   File?   @relation("AgentAvatar", fields: [avatarFileId], references: [id])
+  avatarFileId String? @unique
+
+  coverFile   File?   @relation("AgentCover", fields: [coverFileId], references: [id])
+  coverFileId String? @unique
+
+  responseTime String?
+  languages    String[]
+  specialties  String[]
+  // contact
+  phone        String
+  email        String
+  lineId       String?
+
+  listings         Listing[]
+  featuredListings FeaturedListing[]
+  agentReviews     AgentReview[]
+  averageRating    Float             @default(0.0)
+  reviewsCount     Int               @default(0)
+
+  freeListingsRemaining Int           @default(50)
+  stripeCustomerId      String?       @unique
+  transactions          Transaction[]
+
+  isSettingUpDone           Boolean @default(false)
+  receiveEmailsForInquiries Boolean @default(true)
+
+  agentStatus AgentStatus @default(OK)
+
+  agentReports AgentReport[]
+
+  createdAt DateTime @default(now())
+}
+
+model Transaction {
+  id            String        @id @default(cuid())
+  amount        Float
+  currency      String        @default("THB")
+  status        PaymentStatus @default(PENDING)
+  paymentMethod PaymentMethod
+  description   String?
+
+  type TransactionType
+
+  //provider ref
+  stripePaymentIntentId String?
+  stripeCustomerId      String?
+  promptPayReference    String?
+  providerFee           Float? //fee charged by provider
+
+  agent     Agent?   @relation(fields: [agentId], references: [id])
+  agentId   String?
+  user      User?    @relation(fields: [userId], references: [id])
+  userId    String?
+  listing   Listing? @relation(fields: [listingId], references: [id])
+  listingId String?
+
+  // Metadata
+  metadata     Json? //additional payment data
+  errorMessage String? //Error Message if payment failed
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([paymentMethod])
+  @@index([createdAt])
+  @@index([stripePaymentIntentId])
+  @@index([promptPayReference])
+}
+
+model ListingImage {
+  id         String @id @default(cuid())
+  fileName   String
+  fileId     String
+  sortOrder  Int
+  previewUrl String
+
+  listingId String
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([listingId, fileId])
+  @@index([listingId, sortOrder])
+}
+
+model File {
+  id       String @id @default(cuid())
+  fileName String
+  fileId   String
+
+  avatarOf Agent? @relation("AgentAvatar")
+  coverOf  Agent? @relation("AgentCover")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AgentRequest {
+  id     String             @id @default(cuid())
+  user   User               @relation(fields: [userId], references: [id])
+  userId String             @unique
+  status AgentRequestStatus @default(PENDING)
+
+  phone     String
+  shortDesc String
+  fileName  String
+
+  reviewedAt DateTime?
+  reason     String? // Rejection reason
+
+  createdAt DateTime @default(now())
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Inquiry {
+  id        String        @id @default(cuid())
+  message   String?
+  nickname  String?
+  user      User?         @relation(fields: [userId], references: [id])
+  userId    String?
+  listing   Listing       @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  listingId String
+  status    InquiryStatus @default(PENDING)
+  email     String?
+  phone     String?
+  lineId    String?
+  createdAt DateTime      @default(now())
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  listingId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, listingId], name: "userId_listingId")
+}
+
+model AgentReview {
+  id        String   @id @default(cuid())
+  rating    Int // 1 to 5
+  message   String?
+  agent     Agent    @relation(fields: [agentId], references: [id])
+  agentId   String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  user      User             @relation(fields: [userId], references: [id])
+  userId    String
+  type      NotificationType
+  message   String
+  link      String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+}
+
+model FeaturedListing {
+  id String @id @default(cuid())
+
+  listingId String  @unique
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  agentId String
+  agent   Agent  @relation(fields: [agentId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@unique([agentId, listingId])
+}
+
+model ShareActivity {
+  id        String   @id @default(cuid())
+  listingId String
+  userId    String?
+  platform  String   @db.VarChar(50)
+  userAgent String?  @db.Text
+  ipAddress String?  @db.VarChar(45)
+  sharedAt  DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([listingId, sharedAt])
+  @@index([userId, sharedAt])
+  @@index([platform])
+  @@map("ShareActivity")
+}
+
+enum ListingReportType {
+  SPAM
+  FAKE_LISTING
+  INAPPROPRIATE_CONTENT
+  WRONG_INFORMATION
+  DUPLICATE_LISTING
+  OVERPRICED
+  SCAM_SUSPECTED
+  UNAVAILABLE_PROPERTY
+  MISLEADING_PHOTOS
+  DISCRIMINATION
+  OTHER
+}
+
+model ListingReport {
+  id          String            @id @default(cuid())
+  type        ListingReportType
+  description String?
+
+  listingId String
+  listing   Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model AgentReport {
+  id          String @id @default(cuid())
+  description String
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  agentId String
+  agent   Agent? @relation(fields: [agentId], references: [id])
+
+  createdAt DateTime @default(now())
+}
+
+model Feedback {
+  id           String @id @default(cuid())
+  feedbackType String
+  message      String
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model ContactUs {
+  id      String @id @default(cuid())
+  message String
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+}
+
+model RouteAuditLog {
+  id        String  @id @default(cuid())
+  sessionId String?
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  route     String
+  method    String
+  timestamp DateTime @default(now())
+
+  //request
+  ipAddress String?
+  userAgent String? @db.Text
+  referrer  String?
+
+  //response
+  statusCode Int? //200,400,404,500
+  duration   Int? //response time in mili
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([route])
+  @@index([timestamp])
+  @@index([sessionId])
+  @@index([ipAddress])
+}
